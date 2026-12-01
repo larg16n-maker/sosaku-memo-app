@@ -825,7 +825,7 @@ mark{background:color-mix(in srgb,var(--brass) 38%,transparent);color:inherit;bo
 <script>
 (function(){
 "use strict";
-const APP_VERSION='0.39.2';
+const APP_VERSION='0.39.3';
 const KB_KEY='sosaku-kb-extra';
 const KB_OPTS=[{v:0,l:'標準'},{v:24,l:'少し上げる'},{v:48,l:'上げる'},{v:72,l:'もっと上げる'}];
 function kbExtra(){ try{ return Number(localStorage.getItem(KB_KEY))||0; }catch(e){ return 0; } }
@@ -3637,12 +3637,12 @@ function plotSheet(p,draft){
       const t=Date.now(), chars=selChars.filter(id=>charById(id));
       if(isNew){ db.plots.push({id:p.id,title,date,body,chars,sort:p.sort,createdAt:p.createdAt,updatedAt:t}); }
       else{ Object.assign(p,{title,date,body,chars,updatedAt:t}); }
-      commit(); closeSheet(); renderWorld(); };
+      commit(); closeSheet(); render(); };
     q('[data-a=cancel]').onclick=()=>closeSheet();
     if(!isNew){
-      const move=dir=>{ const ids=plotsSorted().map(x=>x.id); const i=ids.indexOf(p.id), j=i+dir; if(j<0||j>=ids.length) return; [ids[i],ids[j]]=[ids[j],ids[i]]; plotsApplyOrder(ids); closeSheet(); renderWorld(); toast('順番を変えました'); };
+      const move=dir=>{ const ids=plotsSorted().map(x=>x.id); const i=ids.indexOf(p.id), j=i+dir; if(j<0||j>=ids.length) return; [ids[i],ids[j]]=[ids[j],ids[i]]; plotsApplyOrder(ids); closeSheet(); render(); toast('順番を変えました'); };
       q('[data-a=up]').onclick=()=>move(-1); q('[data-a=down]').onclick=()=>move(1);
-      q('[data-a=del]').onclick=()=>confirmSheet('このプロットを削除しますか？','元に戻せません。','削除',()=>{ deletePlot(p); closeSheet(); renderWorld(); toast('削除しました'); });
+      q('[data-a=del]').onclick=()=>confirmSheet('このプロットを削除しますか？','元に戻せません。','削除',()=>{ deletePlot(p); closeSheet(); render(); toast('削除しました'); });
     }
   },'plotsheet');
 }
@@ -3663,7 +3663,7 @@ function attachPlotDrag(){
         if(!placed) list.appendChild(ph); };
       const finish=commitOrder=>{ if(done) return; done=true; window.removeEventListener('pointermove',move); window.removeEventListener('pointerup',up); window.removeEventListener('pointercancel',cancel);
         if(commitOrder){ const ids=[]; for(const el of list.children){ if(el===ph) ids.push(pid); else if(el.classList&&el.classList.contains('plotcard')&&el.style.display!=='none') ids.push(el.dataset.plid); } plotsApplyOrder(ids); }
-        ghost.remove(); renderWorld(); };
+        ghost.remove(); render(); };
       const up=()=>finish(true), cancel=()=>finish(false);
       window.addEventListener('pointermove',move); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',cancel);
     });
@@ -3763,8 +3763,8 @@ function renderWorld(){
       ? '<div id="plotList">'+ps.map(p=>{ const cs=(p.chars||[]).map(charById).filter(Boolean); return `<div class="plotcard" data-plid="${p.id}"><span class="ploth" data-drag="${p.id}">${PLOT_GRIP}</span><div class="plotmain" data-open="${p.id}"><div class="plott">${esc((p.title||'').trim()||'（タイトルなし）')}</div>${(p.date||'').trim()?`<div class="plotd">${esc(p.date.trim())}</div>`:''}${(p.body||'').trim()?`<div class="plotb">${esc(p.body.trim())}</div>`:''}${cs.length?`<div class="mtags">${cs.map(c=>tagChip(c,false)).join('')}</div>`:''}</div></div>`; }).join('')+'</div>'+(plotTagFilter.length?'<div class="hint">絞り込み中はドラッグで並べ替えできません（編集画面の↑↓は使えます）</div>':'<div class="hint">左のつまみをドラッグで並べ替え／カードをタップで編集</div>')
       : (all.length?'<div class="empty"><strong>そのキャラのプロットはありません</strong></div>':'<div class="empty"><strong>プロットがありません</strong>右上の＋から、本編のアイデアを順番に置いていけます。日付は任意です。</div>'));
     main.querySelectorAll('[data-open]').forEach(el=>el.addEventListener('click',()=>{ const p=plotById(el.dataset.open); if(p) plotSheet(p); }));
-    const fb=main.querySelector('[data-a=pfilter]'); if(fb) fb.onclick=()=>pickCharsSheet(plotTagFilter, ids=>{ plotTagFilter=ids; renderWorld(); }, 'プロットをキャラで絞る');
-    const cb=main.querySelector('[data-a=pclear]'); if(cb) cb.onclick=()=>{ plotTagFilter=[]; renderWorld(); };
+    const fb=main.querySelector('[data-a=pfilter]'); if(fb) fb.onclick=()=>pickCharsSheet(plotTagFilter, ids=>{ plotTagFilter=ids; render(); }, 'プロットをキャラで絞る');
+    const cb=main.querySelector('[data-a=pclear]'); if(cb) cb.onclick=()=>{ plotTagFilter=[]; render(); };
     if(!plotTagFilter.length) attachPlotDrag();
     return;
   }
