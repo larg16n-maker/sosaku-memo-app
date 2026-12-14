@@ -825,12 +825,12 @@ mark{background:color-mix(in srgb,var(--brass) 38%,transparent);color:inherit;bo
 <script>
 (function(){
 "use strict";
-const APP_VERSION='0.39.3';
+const APP_VERSION='0.40.0';
 const KB_KEY='sosaku-kb-extra';
 const KB_OPTS=[{v:0,l:'標準'},{v:24,l:'少し上げる'},{v:48,l:'上げる'},{v:72,l:'もっと上げる'}];
 function kbExtra(){ try{ return Number(localStorage.getItem(KB_KEY))||0; }catch(e){ return 0; } }
 function setKbExtra(v){ try{ localStorage.setItem(KB_KEY,String(v)); }catch(e){} }
-const APP_DATE='2026-11-25';
+const APP_DATE='2026-12-14';
 /* ---------- works (multi-project) ----------
    Each work has its own local db, token and sync target repo. The first work
    (id 'w1') deliberately keeps the exact pre-multi-work storage keys and repo,
@@ -992,70 +992,23 @@ function mergeDb(local, remote){
 /* ---------- GitHub sync ---------- */
 function getToken(){ try{return localStorage.getItem(TOKEN_KEY)||'';}catch(e){return '';} }
 function setToken(t){ try{ t?localStorage.setItem(TOKEN_KEY,t):localStorage.removeItem(TOKEN_KEY);}catch(e){} }
-function apiUrl(){ return `https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${GH.path}`; }
-
-async function ghGet(){
-  const token=getToken();
-  const res=await fetch(apiUrl()+`?ref=${GH.branch}&t=${Date.now()}`,{
-    headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'}
-  });
-  if(res.status===404) return {json:null, sha:null};
-  if(res.status===401) throw new Error('トークンが無効です');
-  if(res.status===403) throw new Error('権限がありません（リポジトリとContentsの権限を確認してください）');
-  if(!res.ok) throw new Error('取得に失敗しました ('+res.status+')');
-  const data=await res.json();
-  let text=null;
-  if(data.encoding==='base64' && data.content){
-    try{ text=b64dec(data.content.replace(/\n/g,'')); }catch(e){ text=null; }
-  }
-  if(text===null){
-    // files over 1MB come back without inline content; fetch the raw file instead
-    const raw=await fetch(apiUrl()+`?ref=${GH.branch}&t=${Date.now()}`,{
-      headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github.raw+json'}
-    });
-    if(!raw.ok) throw new Error('取得に失敗しました ('+raw.status+')');
-    text=await raw.text();
-  }
-  let json=null;
-  try{ json=JSON.parse(text); }catch(e){ json=null; }
-  // never treat an unreadable remote file as "empty" — that would overwrite it
-  if(!json) throw new Error('GitHub上のデータを読み込めませんでした。同期を止めています');
-  return {json, sha:data.sha};
-}
-async function ghPut(json, sha){
-  const token=getToken();
-  const body={
-    message:'sync: '+new Date().toISOString(),
-    content:b64enc(JSON.stringify(json)),
-    branch:GH.branch
-  };
-  if(sha) body.sha=sha;
-  const res=await fetch(apiUrl(),{
-    method:'PUT',
-    headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json'},
-    body:JSON.stringify(body)
-  });
-  if(res.status===401) throw new Error('トークンが無効です');
-  if(res.status===403) throw new Error('権限がありません（リポジトリとContentsの権限を確認してください）');
-  if(res.status===409) throw new Error('CONFLICT');
-  if(!res.ok) throw new Error('保存に失敗しました ('+res.status+')');
-  return res.json();
-}
-
 /* ---------- AI-readable export (story bible) ---------- */
 // A plain-text companion file (no images, no internal ids) written to the same private repo
 // alongside data.json, so an AI assistant with read access to the repo always sees a current,
 // human-readable summary without anyone having to re-export or re-upload it by hand.
 const STORY_PATH='story-bible.md';
-function storyUrl(){ return `https://api.github.com/repos/${GH.owner}/${GH.repo}/contents/${STORY_PATH}`; }
-function buildStoryBible(){
+function buildStoryBible(section='', person=null){
+  const include=k=>!section||section===k;
+  const people=person?[person]:charsSorted();
   const L=[];
+  if(!section){
   L.push('# 創作メモ データ（BOXOX自動書き出し）');
   L.push('');
   L.push('このファイルはBOXOXというキャラ・創作メモアプリから自動生成されています。画像や内部IDは含みません。');
-  L.push(`最終更新: ${new Date(db.meta.updatedAt||Date.now()).toLocaleString('ja-JP')}`);
+  L.push(`最終更新: ${new Date(db.meta.updatedAt||0).toISOString()}`);
   L.push('');
-  if(db.groups.length){
+  }
+  if(include('groups') && db.groups.length){
     L.push('## グループ');
     const pushGroup=(g,sub)=>{
       L.push(`${sub?'####':'###'} ${g.name}${sub?'（'+groupParent(g).name+'の支部）':''}`);
@@ -1069,9 +1022,9 @@ function buildStoryBible(){
     };
     for(const g of topGroupsSorted()){ pushGroup(g,false); for(const k of childGroupsOf(g.id)) pushGroup(k,true); }
   }
-  if(db.chars.length){
+  if(include('characters') && db.chars.length){
     L.push('## キャラクター');
-    for(const c of charsSorted()){
+    for(const c of people){
       L.push(`### ${c.name}${(c.alias||'').trim()?`（${c.alias.trim()}）`:''}`);
       const meta=[];
       if((c.age||'').trim()) meta.push(`年齢: ${c.age.trim()}`);
@@ -1088,6 +1041,7 @@ function buildStoryBible(){
       if((c.looks||'').trim()){ L.push('見た目:'); L.push(c.looks.trim()); }
       if((c.personality||'').trim()){ L.push('性格:'); L.push(c.personality.trim()); }
       const pts=(c.ptags||[]).map(ptagById).filter(Boolean); if(pts.length) L.push('性格タグ: '+pts.map(t=>t.name).join('、'));
+      if(c.values) L.push('価値観: '+c.values);
       if((c.goal||'').trim()){ L.push('目的:'); L.push(c.goal.trim()); }
       if((c.skills||'').trim()){ L.push('スキル・武器など:'); L.push(c.skills.trim()); }
       if((c.history||'').trim()){ L.push('来歴:'); L.push(c.history.trim()); }
@@ -1100,9 +1054,10 @@ function buildStoryBible(){
       L.push('');
     }
   }
-  if(db.rels.length || db.grels.length){
+  if((include('characters') && db.rels.length) || (include('groups') && db.grels.length)){
     L.push('## 関係性');
     for(const r of db.rels){
+      if(!include('characters') || (person && r.a!==person.id && r.b!==person.id)) continue;
       const a=charById(r.a), b=charById(r.b); if(!a||!b) continue;
       L.push(`- ${a.name} - ${b.name}${(r.label||'').trim()?`（${r.label.trim()}）`:''}`);
       if((r.nab||'').trim()) L.push(`  - ${a.name}は${b.name}を「${r.nab.trim()}」と呼ぶ`);
@@ -1112,6 +1067,7 @@ function buildStoryBible(){
       if((r.detail||'').trim()) L.push(`  - 詳細: ${r.detail.trim()}`);
     }
     for(const r of db.grels){
+      if(!include('groups')) continue;
       const a=groupById(r.a), b=groupById(r.b); if(!a||!b) continue;
       L.push(`- （グループ）${groupLabel(a)} - ${groupLabel(b)}${(r.label||'').trim()?`（${r.label.trim()}）`:''}`);
       if((r.ab||'').trim()) L.push(`  - ${groupLabel(a)}から見て: ${r.ab.trim()}`);
@@ -1120,11 +1076,15 @@ function buildStoryBible(){
     }
     L.push('');
   }
-  if(db.timelines.length){
+  if((person||include('timeline')) && db.timelines.length){
     L.push('## 時系列');
     for(const tl of tlsSorted()){
+      const evs=eventsOf(tl.id).filter(e=>!person||e.chars?.includes(person.id));
+      const ms=tmemsOf(tl.id).filter(m=>!person||m.charId===person.id);
+      const birth=person?bornIn(person,tl.id):null;
+      if(person&&!evs.length&&!ms.length&&birth===null) continue;
       L.push(`### ${tl.name}`);
-      const evs=eventsOf(tl.id);
+      if(birth!==null) L.push('生年: '+yearLabel(tl,birth));
       if(!evs.length) L.push('（イベントなし）');
       for(const e of evs){
         const d=dateLabel(e);
@@ -1132,39 +1092,40 @@ function buildStoryBible(){
         L.push(`- ${yearLabel(tl,e.year)}${d?' '+d:''}${typeof e.endYear==='number'?' 〜 '+endLabel(tl,e):''} 「${e.title}」${cs.length?'　['+cs.join('、')+']':''}`);
         if((e.detail||'').trim()) L.push('  '+e.detail.trim().replace(/\n/g,'\n  '));
       }
-      const ms=tmemsOf(tl.id);
+
       if(ms.length){ L.push('在籍期間:'); for(const m of ms){ const c=charById(m.charId); L.push(`- ${c.name}｜${memName(m)}：${memRangeText(tl,m)}`); } }
       L.push('');
     }
   }
-  if(db.terms.length){
+  if(include('terms') && db.terms.length){
     L.push('## 単語帳');
-    for(const t of termsSorted()) L.push(`- ${t.word}${(t.yomi||'').trim()?`（${t.yomi.trim()}）`:''}${(t.desc||'').trim()?`：${t.desc.trim().replace(/\n/g,' ')}`:''}${(t.images||[]).length?`［画像（同じリポジトリ内）: ${t.images.map(i=>i.path).join('、')}］`:''}`);
+    for(const t of termsSorted()) L.push(`- ${t.word}${(t.yomi||'').trim()?`（${t.yomi.trim()}）`:''}${(t.desc||'').trim()?`：${t.desc.trim().replace(/\n/g,' ')}`:''}${(t.images||[]).length?`［画像（同じリポジトリ内）: ${t.images.map(i=>i.path+(i.caption?'（'+i.caption+'）':'')).join('、')}］`:''}`);
     L.push('');
   }
-  const xcs=xchartsSorted().filter(x=>Object.keys(x.pins||{}).some(id=>charById(id)));
-  if(xcs.length){
+  const xcs=xchartsSorted().filter(x=>Object.keys(x.pins||{}).some(id=>charById(id)&&(!person||person.id===id)));
+  if((person||include('charts')) && xcs.length){
     L.push('## 十字グラフ');
     L.push('（キャラを2つの軸の上に置いたもの。位置は 横:-1=左端〜+1=右端、縦:-1=下端〜+1=上端）');
     for(const x of xcs){
       L.push(`### ${(x.title||'').trim()||'（名前なし）'}`);
-      if(x.mode!=='img'||!x.bg) L.push(`上:${x.top||'-'}／下:${x.bottom||'-'}／左:${x.left||'-'}／右:${x.right||'-'}`);
+      if(x.bg?.path) L.push('画像: '+x.bg.path);
+      L.push(`上:${x.top||'-'}／下:${x.bottom||'-'}／左:${x.left||'-'}／右:${x.right||'-'}`);
       const qd=x.quad||{}, qn={tr:'右上',tl:'左上',bl:'左下',br:'右下'};
       const ql=['tr','tl','bl','br'].filter(k=>(qd[k]||'').trim()).map(k=>`${qn[k]}=${qd[k].trim().replace(/\n/g,' ')}`);
       if(ql.length) L.push('ブロックの意味：'+ql.join('／'));
-      else L.push('（画像のテンプレートを使用）');
-      for(const c of charsSorted()){ const p=(x.pins||{})[c.id]; if(!p) continue;
+      else if(x.bg) L.push('（画像のテンプレートを使用）');
+      for(const c of people){ const p=(x.pins||{})[c.id]; if(!p) continue;
         L.push(`- ${c.name}：横${(p.x*2-1).toFixed(1)} 縦${(1-p.y*2).toFixed(1)}${(p.note||'').trim()?`「${p.note.trim().replace(/\n/g,' ')}」`:''}`); }
       L.push('');
     }
   }
-  const pls=plotsSorted();
-  if(pls.length){
+  const pls=plotsSorted().filter(p=>!person||p.chars?.includes(person.id));
+  if((person||include('plots')) && pls.length){
     L.push('## プロット');
     pls.forEach((p,i)=>{ const tn=(p.chars||[]).map(charById).filter(Boolean).map(c=>c.name); L.push(`${i+1}. ${(p.title||'').trim()||'（タイトルなし）'}${(p.date||'').trim()?`［日付: ${p.date.trim()}］`:''}${tn.length?`［登場: ${tn.join('、')}］`:''}`); if((p.body||'').trim()) L.push(p.body.trim()); });
     L.push('');
   }
-  const foldersWithMemos=foldersSorted().filter(f=>memosOf(f.id).length);
+  const foldersWithMemos=section?[]:foldersSorted().filter(f=>memosOf(f.id).length);
   if(foldersWithMemos.length){
     L.push('## メモ');
     for(const f of foldersWithMemos){
@@ -1180,17 +1141,98 @@ function buildStoryBible(){
   }
   return L.join('\n');
 }
-let lastStoryCanon=null;
-async function pushStoryBible(){
-  const token=getToken(); if(!token) return;
-  let sha=null;
-  const res0=await fetch(storyUrl()+`?ref=${GH.branch}&t=${Date.now()}`,{headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'}});
-  if(res0.status===200){ const d=await res0.json(); sha=d.sha; }
-  else if(res0.status!==404) return; // couldn't confirm current state — skip this round rather than risk clobbering
-  const body={message:'story-bible: '+new Date().toISOString(), content:b64enc(buildStoryBible()), branch:GH.branch};
-  if(sha) body.sha=sha;
-  await fetch(storyUrl(),{method:'PUT',headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json'},body:JSON.stringify(body)});
+const folderRules=new Map([
+  ['基本設定',['world','正式な世界観。タグなしも参照']],
+  ['会話',['conversations','作者のSS。口調・解釈の参考。本編の事実とは限らない']],
+  ['アイデア殴り書き',['notes','未確定の設定案・妄想']],
+  ['本編ネタ',['story','未確定の本編展開案']],
+  ['アプリ改修案',['development','アプリ要望。創作設定の対象外']]
+]);
+function fileId(id){
+  if(!/^[a-zA-Z0-9_-]+$/.test(String(id))||id==null) throw Error('資料IDを確認してください');
+  return id;
 }
+function shortText(s,n=60){
+  return Array.from(String(s||'').replace(/\s+/g,' ').trim()).slice(0,n).join('').replace(/[\[\]]/g,c=>c==='['?'［':'］');
+}
+// All db-dependent rendering finishes synchronously before any network or digest awaits.
+function renderLibrary(){
+  const files=new Map(), entries=[];
+  function add(path,title,body,list=true){
+    if(files.has(path)) throw Error('資料IDが重複しています');
+    files.set(path,body);
+    if(list) entries.push([path,title]);
+  }
+  add(STORY_PATH,'全体版',buildStoryBible());
+  for(const [dir,key,title] of [['world','groups','組織・組織間の関係'],['world','terms','単語帳'],['world','charts','十字グラフ'],['story','timeline','時系列・在籍期間'],['story','plots','プロット']]){
+    add('ai/'+dir+'/'+key+'.md',title,buildStoryBible(key)||'# '+title+'（なし）');
+  }
+  const refs=new Map(), ss=[];
+  const folders=foldersSorted();
+  const orphans=db.memos.filter(m=>!folderById(m.folderId));
+  if(orphans.length) folders.push({name:'所属不明',orphans});
+  for(const f of folders){
+    const [dir,kind]=folderRules.get(f.name)||['notes','分類不明'];
+    const title=f.name+' ｜ '+kind;
+    const lines=['# '+title];
+    const conversation=dir==='conversations';
+    const path=dir+'/'+(f.orphans?'orphans':'folder-'+fileId(f.id))+'.md';
+    for(const m of f.orphans||memosOf(f.id)){
+      const tags=[...new Set(m.tags||[])].sort();
+      const names=tags.map(id=>(charById(id)?.name||'不明')+' ('+id+')').join(' + ')||'タグなし';
+      const when=whenText(folderTl(f),m.when)||(m.when?JSON.stringify(m.when):'');
+      const label='#'+(m.no||'-')+' / '+fileId(m.id);
+      const info=title+' ｜ '+names+(when?' ｜ '+when:'');
+      const target=conversation?'conversations/memo-'+m.id+'.md':path+'#memo-'+m.id;
+      const ref=base=>'- ['+label+']('+base+target+') '+info+' ｜ '+shortText(m.text);
+      const body='## memo-'+m.id+'\n\n'+label+' ｜ '+info+'\n\n'+(m.text||'')+
+        (m.images||[]).map(i=>'\n\n画像: '+i.path+' '+(i.caption||'')).join('');
+      if(conversation){
+        add('ai/'+target,label,body,false);
+        ss.push(ref('../'));
+      }else lines.push(body);
+      for(const id of tags){
+        if(!refs.has(id)) refs.set(id,[]);
+        refs.get(id).push(ref('../'));
+      }
+    }
+    if(!conversation) add('ai/'+path,title,lines.join('\n\n'));
+  }
+  add('ai/conversations/index.md','会話・SS索引',['# 会話・SS（本編の事実とは限らない）',...ss].join('\n'));
+  for(const c of charsSorted()){
+    const title=c.name+' ('+c.id+')';
+    add('ai/characters/'+fileId(c.id)+'.md','人物 '+title,
+      '# '+title+'\n\n'+buildStoryBible('characters',c)+'\n## 関連メモ\n'+(refs.get(c.id)||[]).join('\n'));
+  }
+  return {files,entries,updated:db.meta.updatedAt};
+}
+
+async function blobId(text){
+  const enc=new TextEncoder();
+  const data=enc.encode('blob '+enc.encode(text).length+'\0'+text);
+  const hash=await crypto.subtle.digest('SHA-1',data);
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+}
+const manifestPath='ai/manifest.json';
+async function finishLibrary({files,entries,updated}){
+  const ids={};
+  await Promise.all([...files].map(async ([path,text])=>{ ids[path]=await blobId(text); }));
+  const index=['# BOXOX 資料 v1','データ更新 '+new Date(updated||0).toISOString(),
+    '相談ごとに最新の目次を確認し、必要な資料と変更分を取得。基本設定はタグに関係なく参照。分類不明・案・SSを確定設定と混同しない。',
+    '変更判定は Git blob SHA。SS個別のSHAは [全件一覧](manifest.json) を参照。'];
+  for(const [path,label] of entries){
+    const link=path===STORY_PATH?'../'+path:path.slice(3);
+    index.push('- ['+shortText(label,200)+']('+link+') '+ids[path]);
+  }
+  const content=index.join('\n');
+  files.set('ai/index.md',content);
+  ids['ai/index.md']=await blobId(content);
+  const manifest=JSON.stringify({generator:'BOXOX-v1',files:Object.fromEntries(Object.keys(ids).sort().map(k=>[k,ids[k]]))},null,2);
+  files.set(manifestPath,manifest);
+  ids[manifestPath]=await blobId(manifest);
+  return ids;
+}
+
 function doExportStory(){
   try{
     const blob=new Blob([buildStoryBible()],{type:'text/markdown'});
@@ -1208,41 +1250,151 @@ let syncing=false, syncTimer=null, sheetOpen=false, pendingRerender=false;
 function lastSyncAt(){ try{const v=localStorage.getItem(LASTSYNC_KEY); return v?Number(v):null;}catch(e){return null;} }
 function setLastSyncAt(t){ try{localStorage.setItem(LASTSYNC_KEY,String(t));}catch(e){} }
 
-function scheduleSync(){ if(!getToken()) return; clearTimeout(syncTimer); syncTimer=setTimeout(()=>syncNow(),1500); }
+function scheduleSync(){ if(!getToken()) return; updateSyncBadge('syncing'); clearTimeout(syncTimer); syncTimer=setTimeout(()=>syncNow(),1500); }
 
-async function syncNow(){
+const baseKey=KEY+':base:'+GH.repo;
+async function gitRequest(path,method='GET',body){
   const token=getToken();
-  if(!token){ updateSyncBadge('off'); return; }
-  if(syncing) return;
-  syncing=true; updateSyncBadge('syncing');
-  try{
-    let {json:remote, sha}=await ghGet();
-    const {merged, changedFromLocal, changedFromRemote}=mergeDb(db, remote);
-    if(changedFromLocal){
-      db=merged; save();
-      if(sheetOpen) pendingRerender=true; else safeRerender();
+  if(!token) throw Error('トークンを確認してください');
+  const res=await fetch('https://api.github.com/repos/'+GH.owner+'/'+GH.repo+path,{
+    method,cache:'no-store',headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json','Content-Type':'application/json'},
+    body:JSON.stringify(body)
+  });
+  if(!res.ok){
+    if(res.status===409 && path==='/git/ref/heads/main' && /git repository is empty/i.test((await res.json()).message)){
+      await gitRequest('/contents/ai/.gitkeep','PUT',{message:'Initialize BOXOX',content:'',branch:GH.branch});
+      return gitRequest(path+'?initialized=1');
     }
-    if(changedFromRemote){
-      try{
-        await ghPut(merged, sha);
-      }catch(err){
-        if(err.message==='CONFLICT'){
-          // someone wrote in between; pull again and retry merge+push once
-          const again=await ghGet();
-          const r2=mergeDb(db, again.json);
-          if(r2.changedFromLocal){ db=r2.merged; save(); if(sheetOpen) pendingRerender=true; else safeRerender(); }
-          if(r2.changedFromRemote) await ghPut(r2.merged, again.sha);
-        } else throw err;
+    if(method==='PATCH' && [409,422].includes(res.status)) throw Error('同期中に更新されました。再同期してください');
+    throw Error('GitHub 同期失敗 ('+res.status+')。権限と接続を確認して再同期してください');
+  }
+  return res.json();
+}
+async function readBlob(sha){
+  const blob=await gitRequest('/git/blobs/'+sha);
+  if(blob.encoding!=='base64'||blob.sha!==sha) throw Error('GitHubの資料を取得できません');
+  try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Uint8Array.from(atob(blob.content),c=>c.charCodeAt(0))));}
+  catch{throw Error('GitHubのファイルを読み込めません。同期を停止しました');}
+}
+function checkData(data){
+  if(!data?.meta || typeof data.meta!=='object' || Array.isArray(data.meta) || !Array.isArray(data.memos) || Object.keys(data).some(k=>k!=='meta'&&!COLLS.flat().includes(k)) ||
+     COLLS.flat().some(k=>k in data && (!Array.isArray(data[k])||data[k].some(x=>!x?.id)||new Set(data[k].map(x=>x.id)).size!==data[k].length))){
+    throw Error('未対応のデータ形式です。同期を停止しました');
+  }
+  return data;
+}
+// Resolve edits against the last successfully synced Git blob, including tombstones.
+function reconcile(local,remote,base,manual){
+  if(!remote){ fixMemoNos(local); return local; }
+  const records=(d,a,b)=>new Map([a,b].flatMap(k=>(d?.[k]||[]).map(item=>[item.id,{k,item}])));
+  const same=(x,y)=>JSON.stringify(x)===JSON.stringify(y);
+  for(const [a,b] of COLLS){
+    const left=records(local,a,b), right=records(remote,a,b), old=records(base,a,b);
+    for(const [id,l] of left){
+      const r=right.get(id);
+      if(!r || same(l,r) || (l.k===b&&r.k===b)) continue;
+      const prev=old.get(id);
+      if(same(prev,l)) left.set(id,r);
+      else if(same(prev,r)) right.set(id,l);
+      else {
+        const name=shortText(l.item.name||r.item.name||l.item.text||r.item.text||id);
+        const choice=manual && prompt('競合 '+a+' '+name+'\n残す方を入力（もう一方の変更は失われます）。削除も含みます。キャンセルで同期停止。\n端末'+(l.k===b?'（削除）':'')+' / GitHub'+(r.k===b?'（削除）':''));
+        if(choice==='端末') right.set(id,l);
+        else if(choice==='GitHub') left.set(id,r);
+        else throw Error('同じ項目の編集が競合しました。「今すぐ同期」で選択してください');
       }
     }
-    setLastSyncAt(Date.now());
-    updateSyncBadge('ok');
-    const canonNow=canon(merged);
-    if(canonNow!==lastStoryCanon){ pushStoryBible().then(()=>{lastStoryCanon=canonNow;}).catch(()=>{}); }
-  }catch(err){
-    updateSyncBadge('error', err && err.message);
-  }finally{
+    for(const [d,map] of [[local,left],[remote,right]]){
+      for(const k of [a,b]) d[k]=[...map.values()].filter(x=>x.k===k).map(x=>x.item);
+    }
+  }
+  return mergeDb(local,remote).merged;
+}
+function managedPath(path){
+  return /^ai\/(index|characters\/[\w-]+|conversations\/(index|memo-[\w-]+)|(?:world|notes|story|development)\/folder-[\w-]+|notes\/orphans|world\/(groups|terms|charts)|story\/(timeline|plots))\.md$/.test(path);
+}
+async function changesFor(tree,files,ids){
+  let previous={};
+  if(tree.has(manifestPath)){
+    const manifest=await readBlob(tree.get(manifestPath));
+    if(manifest?.generator!=='BOXOX-v1'||!manifest.files) throw Error('資料管理ファイルを確認してください');
+    previous=manifest.files;
+  }
+  const changes=[];
+  for(const [path,content] of files){
+    if(tree.get(path)===ids[path]) continue;
+    if(tree.has(path)&&(managedPath(path)||(path===STORY_PATH&&tree.has(manifestPath)))&&tree.get(path)!==previous[path]) throw Error('自動生成先に別のファイルまたは手動変更があります');
+    changes.push({path,mode:'100644',type:'blob',content});
+  }
+  for(const [path,sha] of Object.entries(previous)){
+    if(managedPath(path)&&!files.has(path)&&tree.has(path)&&tree.get(path)===sha)
+      changes.push({path,mode:'100644',type:'blob',sha:null});
+  }
+  return changes;
+}
+async function requirePrivateRepo(){
+  if(!/^[A-Za-z0-9_.-]+$/.test(GH.repo)||/^\.+$/.test(GH.repo)) throw Error('リポジトリ名を確認してください');
+  const repo=await gitRequest('');
+  if(repo.private!==true) throw Error('非公開リポジトリのみ同期できます');
+}
+async function syncSnapshot(manual){
+  await requirePrivateRepo();
+  const {object:head}=await gitRequest('/git/ref/heads/'+GH.branch);
+  const {tree:{sha:root}}=await gitRequest('/git/commits/'+head.sha);
+  const listing=await gitRequest('/git/trees/'+root+'?recursive=1');
+  if(listing.truncated) throw Error('ファイル一覧が不完全です');
+  const tree=new Map(listing.tree.map(x=>[x.path,x.sha]));
+  const sha=tree.get(GH.path), prior=localStorage.getItem(baseKey);
+  if(prior&&!sha) throw Error('同期済みのデータがGitHubにありません');
+  const remote=sha?checkData(await readBlob(sha)):null;
+  const base=prior===sha?remote:prior?checkData(await readBlob(prior)):null;
+  const before=JSON.stringify(db);
+  const merged=reconcile(JSON.parse(before),remote&&structuredClone(remote),base,manual);
+  if(remote) merged.meta={...remote.meta,...merged.meta};
+  const original=db;
+  let library;
+  try{ db=merged; library=renderLibrary(); }finally{ db=original; }
+  const ids=await finishLibrary(library);
+  const data=JSON.stringify(merged);
+  library.files.set(GH.path,data);
+  ids[GH.path]=remote&&JSON.stringify(remote)===data?sha:await blobId(data);
+  const changes=await changesFor(tree,library.files,ids);
+  if(JSON.stringify(db)!==before){ syncQueued=true; return; }
+  if(changes.length){
+    const next=await gitRequest('/git/trees','POST',{base_tree:root,tree:changes});
+    const commit=await gitRequest('/git/commits','POST',{message:'BOXOX sync',tree:next.sha,parents:[head.sha]});
+    if(JSON.stringify(db)!==before){ syncQueued=true; return; }
+    const ref=await gitRequest('/git/refs/heads/'+GH.branch,'PATCH',{sha:commit.sha,force:false});
+    if(ref.object?.sha!==commit.sha) throw Error('更新結果を確認できません');
+  }
+  if(JSON.stringify(db)!==before){
+    // Rebase edits made while the ref update was in flight.
+    const current=reconcile(structuredClone(db),structuredClone(merged),JSON.parse(before),false);
+    localStorage.setItem(KEY,JSON.stringify(current));
+    db=current;
+    localStorage.setItem(baseKey,ids[GH.path]);
+    syncQueued=true;
+    return;
+  }
+  if(data!==before){
+    localStorage.setItem(KEY,data);
+    db=merged;
+    if(sheetOpen) pendingRerender=true; else safeRerender();
+  }
+  localStorage.setItem(baseKey,ids[GH.path]);
+  setLastSyncAt(Date.now());
+  updateSyncBadge('ok');
+}
+let syncQueued=false;
+async function syncNow(manual=false){
+  if(!getToken()){ updateSyncBadge('off'); return; }
+  if(syncing){ syncQueued=true; return; }
+  syncing=true; updateSyncBadge('syncing');
+  try{ await syncSnapshot(manual); }
+  catch(err){ updateSyncBadge('error',err.message); toast('同期失敗。設定から再同期してください'); }
+  finally{
     syncing=false;
+    if(syncQueued){ syncQueued=false; scheduleSync(); }
   }
 }
 
@@ -1909,7 +2061,7 @@ $('#settingsBtn').addEventListener('click',()=>{
     s.querySelector('[data-a=renamework]').onclick=()=>renameWorkSheet();
     const clearBtn=s.querySelector('[data-a=clear]');
     if(clearBtn) clearBtn.onclick=()=>{ setToken(''); toast('トークンを削除しました'); closeSheet(); };
-    s.querySelector('[data-a=syncnow]').onclick=()=>{ if(!getToken()){toast('先にトークンを保存してください');return;} syncNow(); };
+    s.querySelector('[data-a=syncnow]').onclick=()=>{ if(!getToken()){toast('先にトークンを保存してください');return;} syncNow(true); };
     s.querySelector('[data-a=qtpl]').onclick=()=>{ closeSheet(); openQtpl(); };
     s.querySelector('[data-a=replace]').onclick=()=>replaceSheet();
     s.querySelector('[data-a=export]').onclick=doExport;
@@ -2981,6 +3133,7 @@ async function addFullImages(files){
     const path=`images/${d.id}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2,6)}.${ext}`;
     try{
       const [b64,size]=await Promise.all([fileToB64(f),imgSize(f)]);
+      await requirePrivateRepo();
       const res=await fetch(repoFileUrl(path),{method:'PUT',headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json'},
         body:JSON.stringify({message:'image: '+path,content:b64,branch:GH.branch})});
       if(!res.ok) throw new Error('HTTP '+res.status);
@@ -3000,6 +3153,7 @@ async function removeRepoFiles(paths){
     try{
       try{ if('caches' in window){ const c=await caches.open(IMG_CACHE); await c.delete(imgKey(path)); } }catch(_){}
       const u=imgUrls.get(path); if(u){ URL.revokeObjectURL(u); imgUrls.delete(path); }
+      await requirePrivateRepo();
       const r0=await fetch(repoFileUrl(path)+`?ref=${GH.branch}&t=${Date.now()}`,{headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'}});
       if(!r0.ok) continue;
       const {sha}=await r0.json();
@@ -3017,6 +3171,7 @@ async function uploadRepoImage(file,dir){
   const path=`${dir}/${Date.now().toString(36)}-${Math.random().toString(36).slice(2,6)}.${ext}`;
   try{
     const [b64,size]=await Promise.all([fileToB64(file),imgSize(file)]);
+    await requirePrivateRepo();
     const res=await fetch(repoFileUrl(path),{method:'PUT',headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json'},
       body:JSON.stringify({message:'image: '+path,content:b64,branch:GH.branch})});
     if(!res.ok) throw new Error('HTTP '+res.status);
@@ -4549,6 +4704,7 @@ main.addEventListener('change',async e=>{
   const path=`images/xchart/${x.id}/${Date.now().toString(36)}.${ext}`;
   try{
     const [b64,size]=await Promise.all([fileToB64(f),imgSize(f)]);
+    await requirePrivateRepo();
     const res=await fetch(repoFileUrl(path),{method:'PUT',headers:{'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json'},
       body:JSON.stringify({message:'image: '+path,content:b64,branch:GH.branch})});
     if(!res.ok) throw new Error('HTTP '+res.status);
