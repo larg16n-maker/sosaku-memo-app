@@ -35,7 +35,15 @@ with sync_playwright() as pw:
         }""")
         def chip(cid):
             return page.locator(f'{bar} [data-qi="{cid}"]')
+        def chip_style():
+            return chip('a').evaluate("""el=>{
+              const s=getComputedStyle(el);
+              return [s.backgroundColor,s.color,s.opacity,s.webkitTapHighlightColor,s.appearance];
+            }""")
+        initial=chip_style()
+        assert initial[2:]==['1','rgba(0, 0, 0, 0)','none']
         chip('a').tap()
+        assert chip_style()==initial
         assert area.input_value()=='前架空A「」後'
         assert area.evaluate("el=>el.selectionStart===5&&el.selectionEnd===5")
         assert page.evaluate("nativeTaps===0"), "tap still goes through native click/focus"
