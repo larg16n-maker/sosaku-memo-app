@@ -605,6 +605,11 @@ body.kbopen .cedit{padding-bottom:120px}
 .ctagbar{display:flex;flex-wrap:wrap;gap:5px;padding:0 2px 6px}
 .qbar{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 6px;overflow-x:auto}
 .qbtn{flex:none;height:28px;padding:0 12px;border-radius:14px;background:var(--press);color:var(--ink);font-size:12px;white-space:nowrap;-webkit-user-select:none;user-select:none}
+/* Use the existing composer gaps for 44px touch targets, including rounded corners. */
+#composerQuickBar,#editQuickBar{padding-block:8px;row-gap:16px}
+#composerQuickBar{margin-block:-5px}
+.qbtn{position:relative}
+.qbtn::after{content:"";position:absolute;inset:-8px -2px}
 .qbtn:active{opacity:.7}
 .qtime{flex:none;margin-left:auto;height:28px;padding:0 10px;border-radius:14px;border:1px dashed var(--faint);color:var(--sub);font-size:11px;white-space:nowrap;-webkit-user-select:none;user-select:none}
 .qtime.set{border:1px solid var(--brass);color:var(--brass);background:color-mix(in srgb,var(--brass) 10%,transparent)}
@@ -825,7 +830,7 @@ mark{background:color-mix(in srgb,var(--brass) 38%,transparent);color:inherit;bo
 <script>
 (function(){
 "use strict";
-const APP_VERSION='0.40.1';
+const APP_VERSION='0.40.2';
 const KB_KEY='sosaku-kb-extra';
 const KB_OPTS=[{v:0,l:'標準'},{v:24,l:'少し上げる'},{v:48,l:'上げる'},{v:72,l:'もっと上げる'}];
 function kbExtra(){ try{ return Number(localStorage.getItem(KB_KEY))||0; }catch(e){ return 0; } }
@@ -1464,6 +1469,41 @@ function renderQuickBar(taggedChars){
   qbar.innerHTML=quickBtnsHtml(taggedChars||composerTags.map(charById).filter(Boolean))
     + (tl?`<button type="button" class="qtime${w?' set':''}" data-qtime="1">${w?'時期：'+esc(whenText(tl,w)):'＋ 時期'}</button>`:'');
 }
+function bindQuoteBar(bar,field){
+  const insert=button=>insertQuote(button.dataset.qi||null,field);
+  bar.addEventListener('pointerdown',e=>{
+    if(e.target.closest('.qbtn,.qtime') || (e.target===bar && document.activeElement===field)) e.preventDefault();
+  });
+  // Finish a tap before iOS can move focus during the synthesized mouse events.
+  // Leave scrolling, unfocused taps, mouse and keyboard activation to the browser.
+  let tap=null;
+  bar.addEventListener('touchstart',e=>{
+    const button=e.target.closest('.qbtn');
+    tap=button && document.activeElement===field && e.touches.length===1
+      ? {button,start:e.touches[0]} : null;
+  },{passive:true});
+  bar.addEventListener('touchmove',e=>{
+    if(!tap) return;
+    const t=e.touches[0];
+    if(e.touches.length!==1 || Math.hypot(t.clientX-tap.start.clientX,t.clientY-tap.start.clientY)>10) tap=null;
+  },{passive:true});
+  bar.addEventListener('touchcancel',()=>{ tap=null; });
+  bar.addEventListener('touchend',e=>{
+    // A tap in the space between chips should neither insert nor dismiss typing.
+    if(e.target===bar && document.activeElement===field && e.cancelable) e.preventDefault();
+    const pending=tap;
+    tap=null;
+    if(!pending || e.touches.length || !e.cancelable || e.defaultPrevented) return;
+    const t=e.changedTouches[0];
+    if(t.identifier!==pending.start.identifier || !pending.button.contains(document.elementFromPoint(t.clientX,t.clientY))) return;
+    e.preventDefault(); // suppress the follow-up click so each quote is inserted once
+    insert(pending.button);
+  },{passive:false});
+  bar.addEventListener('click',e=>{
+    const button=e.target.closest('.qbtn');
+    if(button) insert(button);
+  });
+}
 function insertQuote(cid,target){
   const el=target||input; if(!el) return;
   const name=cid?((charById(cid)||{}).name||''):'';
@@ -1913,9 +1953,7 @@ function editMemo(m){
     let mdOn=!!m.md; const mdt=s.querySelector('[data-a=mdt]');
     mdt.onclick=()=>{ mdOn=!mdOn; mdt.textContent='Markdown表示：'+(mdOn?'ON':'OFF'); };
     const ta=s.querySelector('#editArea'), ok=s.querySelector('[data-a=ok]'), qb=s.querySelector('#editQuickBar');
-    // Keep the textarea focused (and the keyboard up) while tapping the quote buttons.
-    qb.addEventListener('pointerdown',e=>{ if(e.target.closest('.qbtn')) e.preventDefault(); });
-    qb.addEventListener('click',e=>{ const b=e.target.closest('.qbtn'); if(b) insertQuote(b.dataset.qi||null,ta); });
+    bindQuoteBar(qb,ta);
     ta.addEventListener('input',()=>ok.disabled=!ta.value.trim());
     s.querySelector('[data-a=cancel]').onclick=()=>{ if(ist.added.length) removeRepoFiles(ist.added); closeSheet(); };
     ok.onclick=()=>{ m.text=ta.value.replace(/\s+$/,''); if(mdOn) m.md=true; else delete m.md; m.images=ist.imgs; if(ist.removed.length) removeRepoFiles(ist.removed); m.updatedAt=Date.now(); commit(); closeSheet();
@@ -4940,14 +4978,14 @@ sendBtn.addEventListener('pointerdown',e=>e.preventDefault());
 // shift) can miss the button entirely.
 $('#composerTagBtn').addEventListener('pointerdown',e=>e.preventDefault());
 $('#composerTagBar').addEventListener('pointerdown',e=>{ if(e.target.closest('[data-untag]')) e.preventDefault(); });
-$('#composerQuickBar').addEventListener('pointerdown',e=>{ if(e.target.closest('.qbtn,.qtime')) e.preventDefault(); });
+bindQuoteBar($('#composerQuickBar'),input);
 $('#composerTagBtn').addEventListener('click',()=>{ pickCharsSheet(composerTags, ids=>{ composerTags=ids; renderComposerTags(); }, 'このメモのキャラをタグ付け'); });
 $('#composerTagBar').addEventListener('click',e=>{ const b=e.target.closest('[data-untag]'); if(!b) return; composerTags=composerTags.filter(id=>id!==b.dataset.untag); renderComposerTags(); });
 $('#composerQuickBar').addEventListener('click',e=>{
   if(e.target.closest('[data-qtime]')){ const f=folderById(folderId), tl=folderTl(f); if(!tl) return; const fid=folderId;
     whenSheet(tl,curWhen(fid),'これから書くメモの時期','決めた時期は、変えるまでこのフォルダの新しいメモ全部につきます。',w=>{ setCurWhen(fid,w); renderQuickBar(); toast(w?'時期：'+whenText(tl,w):'時期なしで書きます'); });
     return; }
-  const b=e.target.closest('.qbtn'); if(!b) return; insertQuote(b.dataset.qi||null); });
+});
 $('#memoSearchBtn').addEventListener('click',()=>{
   folderSearchOpen=!folderSearchOpen; if(!folderSearchOpen) folderQ='';
   renderMain(); main.scrollTop=0;
