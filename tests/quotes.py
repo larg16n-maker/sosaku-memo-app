@@ -48,6 +48,19 @@ with sync_playwright() as pw:
         assert area.input_value()=='前「」後'
         assert area.evaluate("el=>el===document.activeElement&&blurs===0")
         rect=chip('a').bounding_box()
+        # Hit the transparent padding, rounded corner and empty bar space.
+        for dx,dy in [(30,-6),(1,1),(30,34)]:
+            area.evaluate('el=>el.select()')
+            x,y=rect['x']+dx,rect['y']+dy
+            assert page.evaluate("p=>document.elementFromPoint(...p).dataset.qi", [x,y])=='a'
+            page.touchscreen.tap(x,y)
+            assert area.input_value()=='架空A「」'
+        other=chip('b').bounding_box()
+        page.touchscreen.tap((rect['x']+rect['width']+other['x'])/2,rect['y']+14)
+        assert area.input_value()=='架空A「」'
+        assert area.evaluate("el=>el===document.activeElement&&blurs===0")
+        area.fill('前「」後')
+        area.evaluate('el=>el.setSelectionRange(2,2)')
         session=page.context.new_cdp_session(page)
         for event,dx in [('touchStart',0),('touchMove',35),('touchEnd',0)]:
             points=[] if event=='touchEnd' else [{'x':rect['x']+10+dx,'y':rect['y']+12}]

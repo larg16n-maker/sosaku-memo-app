@@ -605,6 +605,11 @@ body.kbopen .cedit{padding-bottom:120px}
 .ctagbar{display:flex;flex-wrap:wrap;gap:5px;padding:0 2px 6px}
 .qbar{display:flex;flex-wrap:wrap;gap:6px;padding:0 2px 6px;overflow-x:auto}
 .qbtn{flex:none;height:28px;padding:0 12px;border-radius:14px;background:var(--press);color:var(--ink);font-size:12px;white-space:nowrap;-webkit-user-select:none;user-select:none}
+/* Use the existing composer gaps for 44px touch targets, including rounded corners. */
+#composerQuickBar,#editQuickBar{padding-block:8px;row-gap:16px}
+#composerQuickBar{margin-block:-5px}
+.qbtn{position:relative}
+.qbtn::after{content:"";position:absolute;inset:-8px -2px}
 .qbtn:active{opacity:.7}
 .qtime{flex:none;margin-left:auto;height:28px;padding:0 10px;border-radius:14px;border:1px dashed var(--faint);color:var(--sub);font-size:11px;white-space:nowrap;-webkit-user-select:none;user-select:none}
 .qtime.set{border:1px solid var(--brass);color:var(--brass);background:color-mix(in srgb,var(--brass) 10%,transparent)}
@@ -1467,7 +1472,7 @@ function renderQuickBar(taggedChars){
 function bindQuoteBar(bar,field){
   const insert=button=>insertQuote(button.dataset.qi||null,field);
   bar.addEventListener('pointerdown',e=>{
-    if(e.target.closest('.qbtn,.qtime')) e.preventDefault();
+    if(e.target.closest('.qbtn,.qtime') || (e.target===bar && document.activeElement===field)) e.preventDefault();
   });
   // Finish a tap before iOS can move focus during the synthesized mouse events.
   // Leave scrolling, unfocused taps, mouse and keyboard activation to the browser.
@@ -1484,6 +1489,8 @@ function bindQuoteBar(bar,field){
   },{passive:true});
   bar.addEventListener('touchcancel',()=>{ tap=null; });
   bar.addEventListener('touchend',e=>{
+    // A tap in the space between chips should neither insert nor dismiss typing.
+    if(e.target===bar && document.activeElement===field && e.cancelable) e.preventDefault();
     const pending=tap;
     tap=null;
     if(!pending || e.touches.length || !e.cancelable || e.defaultPrevented) return;
