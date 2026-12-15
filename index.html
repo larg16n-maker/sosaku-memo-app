@@ -9,7 +9,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="icon" href="icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="BOXOX">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
@@ -50,6 +50,12 @@ img{max-width:100%}
 
 #app{position:fixed;top:0;bottom:0;left:0;right:0;display:flex;flex-direction:column;max-width:640px;margin:0 auto;background:var(--bg);
   padding-top:env(safe-area-inset-top,0px);padding-bottom:max(calc(env(safe-area-inset-bottom,0px) - 16px),0px)}
+/* Keep header controls clear of the iOS standalone status bar blur. */
+@supports (-webkit-touch-callout: none){
+  @media (display-mode: standalone) and (max-width: 640px) and (orientation: portrait){
+    #app{padding-top:calc(env(safe-area-inset-top,0px) + 20px)}
+  }
+}
 body.kbopen #app{padding-bottom:0}
 .panes{flex:1;min-height:0;display:flex}
 .pmain{flex:1;min-width:0;display:flex;flex-direction:column}
@@ -825,12 +831,12 @@ mark{background:color-mix(in srgb,var(--brass) 38%,transparent);color:inherit;bo
 <script>
 (function(){
 "use strict";
-const APP_VERSION='0.40.0';
+const APP_VERSION='0.40.1';
 const KB_KEY='sosaku-kb-extra';
 const KB_OPTS=[{v:0,l:'標準'},{v:24,l:'少し上げる'},{v:48,l:'上げる'},{v:72,l:'もっと上げる'}];
 function kbExtra(){ try{ return Number(localStorage.getItem(KB_KEY))||0; }catch(e){ return 0; } }
 function setKbExtra(v){ try{ localStorage.setItem(KB_KEY,String(v)); }catch(e){} }
-const APP_DATE='2026-12-14';
+const APP_DATE='2026-12-15';
 /* ---------- works (multi-project) ----------
    Each work has its own local db, token and sync target repo. The first work
    (id 'w1') deliberately keeps the exact pre-multi-work storage keys and repo,
