@@ -608,9 +608,10 @@ body.kbopen .cedit{padding-bottom:120px}
 /* Use the existing composer gaps for 44px touch targets, including rounded corners. */
 #composerQuickBar,#editQuickBar{padding-block:8px;row-gap:16px}
 #composerQuickBar{margin-block:-5px}
-.qbtn{position:relative}
+/* Suppress WebKit's tap overlay on the extended quote hit area. */
+.qbtn{position:relative;-webkit-appearance:none;appearance:none;-webkit-tap-highlight-color:transparent}
 .qbtn::after{content:"";position:absolute;inset:-8px -2px}
-.qbtn:active{opacity:.7}
+@media (hover:hover) and (pointer:fine){.qbtn:active{opacity:.7}}
 .qtime{flex:none;margin-left:auto;height:28px;padding:0 10px;border-radius:14px;border:1px dashed var(--faint);color:var(--sub);font-size:11px;white-space:nowrap;-webkit-user-select:none;user-select:none}
 .qtime.set{border:1px solid var(--brass);color:var(--brass);background:color-mix(in srgb,var(--brass) 10%,transparent)}
 .mwhen{display:block;font-size:10px;color:var(--brass);line-height:1.4;margin-bottom:1px;font-variant-numeric:tabular-nums}
@@ -830,7 +831,7 @@ mark{background:color-mix(in srgb,var(--brass) 38%,transparent);color:inherit;bo
 <script>
 (function(){
 "use strict";
-const APP_VERSION='0.40.2';
+const APP_VERSION='0.40.3';
 const KB_KEY='sosaku-kb-extra';
 const KB_OPTS=[{v:0,l:'標準'},{v:24,l:'少し上げる'},{v:48,l:'上げる'},{v:72,l:'もっと上げる'}];
 function kbExtra(){ try{ return Number(localStorage.getItem(KB_KEY))||0; }catch(e){ return 0; } }
