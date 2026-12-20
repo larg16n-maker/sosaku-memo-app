@@ -74,6 +74,37 @@ with sync_playwright() as pw:
       t.db.chars[0].name='変更';fail=true;await t.syncNow();
       check(t.state==='error'&&writes===1,'failure');
       fail=false;await sync();check(!changes.some(x=>x.path.includes('folder-other')),'delta');
+      const path='ai/questions.md', questions=()=>read(path);
+      check(questions().includes('回答済み：変更')&&questions().includes('未回答：架空B'),'rename');
+      t.db.questions.push({id:'other',text:'設問',cat:'★仮',order:3},
+        {id:'first',text:'先頭',cat:'★仮',order:2},{id:'pin',text:'優先',cat:'重要',order:1});
+      t.db.chars[0].qa.other='　 ';
+      t.db.chars[1].qx=[{id:'own',text:'専用',a:''},{id:'own2',text:'追加',a:'非掲載本文'}];
+      await sync();
+      const text=questions(), sha=files.get(path);
+      check(read('ai/index.md').includes('](questions.md) '+sha)&&
+        JSON.parse(read('ai/manifest.json')).files[path]===sha,'question SHA');
+      check(/### 重要.*優先.*### ★仮.*先頭.*設問.*回答済み：なし.*未回答：変更、架空B.*### カテゴリなし.*設問.*回答済み：変更/s.test(text),'category order and id');
+      const own=text.split('## キャラクター固有の質問')[1];
+      check(!own.includes('変更')&&/専用.*未回答：架空B.*追加.*回答済み：架空B/s.test(own)&&!text.includes('非掲載本文'),'own');
+      t.db.chars[1].qx[1].a='更新本文';
+      await sync();
+      check(!changes.some(x=>x.path===path)&&read('ai/characters/b.md').includes('更新本文'),'answer only');
+      Object.assign(t.db.questions.find(q=>q.id==='other'),{text:'新版',order:0});
+      t.db.chars[0].qa.other='入力';
+      delete t.db.chars[0].qa.q;
+      await sync();
+      check(/★仮.*新版.*回答済み：変更.*先頭.*重要.*カテゴリなし.*未回答：変更、架空B/s.test(questions()),'reorder and answer');
+      t.db.questions=t.db.questions.filter(q=>q.id!=='first');
+      t.db.deletedQuestions.push({id:'first',deletedAt:20});
+      t.db.questions.find(q=>q.id==='other').cat='通常';
+      t.db.chars.push({id:'third',name:'架空C'});
+      await sync();
+      check(!/先頭|★仮/.test(questions())&&/重要.*通常.*新版.*未回答：架空B、架空C/s.test(questions()),'delete and add');
+      t.db.chars.pop();t.db.deletedChars.push({id:'third',deletedAt:21});
+      await sync();check(!questions().includes('架空C'),'removed character');
+      const count=writes;
+      await sync();check(writes===count,'questions no-op');
       t.db.memos.shift();t.db.deletedMemos.push({id:'m',deletedAt:10});
       await sync();check(!files.has('ai/conversations/memo-m.md')&&files.has('images/test.png')&&files.has('ai/other.md'),'cleanup');
       await put('ai/characters/b.md','manual');
