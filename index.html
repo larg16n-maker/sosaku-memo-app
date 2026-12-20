@@ -831,12 +831,12 @@ mark{background:color-mix(in srgb,var(--brass) 38%,transparent);color:inherit;bo
 <script>
 (function(){
 "use strict";
-const APP_VERSION='0.40.3';
+const APP_VERSION='0.41.0';
 const KB_KEY='sosaku-kb-extra';
 const KB_OPTS=[{v:0,l:'標準'},{v:24,l:'少し上げる'},{v:48,l:'上げる'},{v:72,l:'もっと上げる'}];
 function kbExtra(){ try{ return Number(localStorage.getItem(KB_KEY))||0; }catch(e){ return 0; } }
 function setKbExtra(v){ try{ localStorage.setItem(KB_KEY,String(v)); }catch(e){} }
-const APP_DATE='2026-12-15';
+const APP_DATE='2026-12-20';
 /* ---------- works (multi-project) ----------
    Each work has its own local db, token and sync target repo. The first work
    (id 'w1') deliberately keeps the exact pre-multi-work storage keys and repo,
@@ -1161,6 +1161,42 @@ function fileId(id){
 function shortText(s,n=60){
   return Array.from(String(s||'').replace(/\s+/g,' ').trim()).slice(0,n).join('').replace(/[\[\]]/g,c=>c==='['?'［':'］');
 }
+function buildQuestionIndex(){
+  const lines=['# 質問一覧','','回答本文は [目次](index.md) の人物別資料を参照。','','## 共通質問'];
+  const people=charsSorted();
+  const counts=new Map();
+  for(const c of people) counts.set(c.name,(counts.get(c.name)||0)+1);
+  const name=c=>!c.name||counts.get(c.name)>1?(c.name||'名前なし')+' ('+c.id+')':c.name;
+  function question(text,targets,answer){
+    const done=[], pending=[];
+    for(const c of targets){
+      const list=(answer(c)||'').trim()?done:pending;
+      list.push(name(c));
+    }
+    const title=(text||'').trim().replace(/\r?\n/g,'<br>')||'（質問なし）';
+    lines.push('','#### '+title,'','- 回答済み：'+(done.join('、')||'なし'),
+      '- 未回答：'+(pending.join('、')||'なし'));
+  }
+  if(!db.questions.length) lines.push('','（なし）');
+  let current=null;
+  for(const q of questionsByCat()){
+    const cat=(q.cat||'').trim();
+    if(cat!==current){
+      lines.push('','### '+catLabel(cat));
+      current=cat;
+    }
+    question(q.text,people,c=>c.qa?.[q.id]);
+  }
+  lines.push('','## キャラクター固有の質問');
+  const owners=people.filter(c=>c.qx?.length);
+  if(!owners.length) lines.push('','（なし）');
+  for(const c of owners){
+    lines.push('','### '+name(c));
+    for(const x of c.qx) question(x.text,[c],()=>x.a);
+  }
+  return lines.join('\n');
+}
+
 // All db-dependent rendering finishes synchronously before any network or digest awaits.
 function renderLibrary(){
   const files=new Map(), entries=[];
@@ -1169,6 +1205,7 @@ function renderLibrary(){
     files.set(path,body);
     if(list) entries.push([path,title]);
   }
+  add('ai/questions.md','質問一覧（共通・固有の質問と人物別の回答状況）',buildQuestionIndex());
   add(STORY_PATH,'全体版',buildStoryBible());
   for(const [dir,key,title] of [['world','groups','組織・組織間の関係'],['world','terms','単語帳'],['world','charts','十字グラフ'],['story','timeline','時系列・在籍期間'],['story','plots','プロット']]){
     add('ai/'+dir+'/'+key+'.md',title,buildStoryBible(key)||'# '+title+'（なし）');
@@ -1317,7 +1354,7 @@ function reconcile(local,remote,base,manual){
   return mergeDb(local,remote).merged;
 }
 function managedPath(path){
-  return /^ai\/(index|characters\/[\w-]+|conversations\/(index|memo-[\w-]+)|(?:world|notes|story|development)\/folder-[\w-]+|notes\/orphans|world\/(groups|terms|charts)|story\/(timeline|plots))\.md$/.test(path);
+  return /^ai\/(index|questions|characters\/[\w-]+|conversations\/(index|memo-[\w-]+)|(?:world|notes|story|development)\/folder-[\w-]+|notes\/orphans|world\/(groups|terms|charts)|story\/(timeline|plots))\.md$/.test(path);
 }
 async function changesFor(tree,files,ids){
   let previous={};

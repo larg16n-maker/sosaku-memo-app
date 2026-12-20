@@ -1,4 +1,4 @@
-const CACHE = 'sosaku-memo-v82';
+const CACHE = 'sosaku-memo-v83';
 const SHELL = [
   './',
   './index.html',
